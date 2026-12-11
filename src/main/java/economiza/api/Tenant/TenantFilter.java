@@ -8,10 +8,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -34,20 +32,24 @@ import java.util.UUID;
  * consultas voltam vazias. Falha fechada. Endpoints que precisam de
  * tenant reclamam via TenantContext.obrigatorio().
  */
-@Component
+/**
+ * Nao e bean do Spring, pelo mesmo motivo do JwtAuthFilter: bean de Filter
+ * e registrado tambem na cadeia do servlet, que roda ANTES da
+ * autenticacao. Ali o auth seria nulo e toda requisicao com X-Conta-Id
+ * levaria 404. O SecurityConfig insere este filtro logo depois do
+ * JwtAuthFilter, que e onde ele funciona.
+ */
 public class TenantFilter extends OncePerRequestFilter {
-
-    // A ordem nao vem de @Order: este filtro e inserido logo depois do
-    // JwtAuthFilter na cadeia do Spring Security (ver SecurityConfig).
-    // Sem usuario autenticado nao da para checar participacao.
 
     public static final String HEADER = "X-Conta-Id";
 
-    @Autowired
-    private MembroRepository membroRepository;
+    private final MembroRepository membroRepository;
+    private final UsuarioRepository usuarioRepository;
 
-    @Autowired
-    private UsuarioRepository usuarioRepository;
+    public TenantFilter(MembroRepository membroRepository, UsuarioRepository usuarioRepository) {
+        this.membroRepository = membroRepository;
+        this.usuarioRepository = usuarioRepository;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,

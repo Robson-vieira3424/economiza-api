@@ -1,8 +1,9 @@
 package economiza.api.Security;
 
+import economiza.api.Repository.MembroRepository;
+import economiza.api.Repository.UsuarioRepository;
 import economiza.api.Tenant.TenantFilter;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -23,28 +24,41 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
 
+/**
+ * Os dois filtros sao instanciados aqui, na mao, e nao injetados como
+ * beans. Filter que e bean do Spring o Boot registra TAMBEM na cadeia do
+ * servlet, que roda antes da autenticacao — e ali o TenantFilter veria
+ * auth nulo e responderia 404 a toda requisicao com X-Conta-Id.
+ *
+ * Instanciando na mao, existe uma unica copia de cada, na ordem certa.
+ */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     @Autowired
-    private JwtAuthFilter jwtAuthFilter;
-
-    @Autowired
-    private TenantFilter tenantFilter;
+    private JwtUtil jwtUtil;
 
     @Autowired
     private UserDetailsServiceImpl userDetailsService;
 
+    @Autowired
+    private MembroRepository membroRepository;
+
+    @Autowired
+    private UsuarioRepository usuarioRepository;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        JwtAuthFilter jwtAuthFilter = new JwtAuthFilter(jwtUtil, userDetailsService);
+        TenantFilter tenantFilter = new TenantFilter(membroRepository, usuarioRepository);
+
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/login", "/auth/register").permitAll()
-                        .requestMatchers("/actuator/health").permitAll()
                         .anyRequest().authenticated()
                 )
                 .authenticationProvider(authenticationProvider())
@@ -53,29 +67,6 @@ public class SecurityConfig {
                 // exige saber quem e o usuario para checar participacao.
                 .addFilterAfter(tenantFilter, JwtAuthFilter.class)
                 .build();
-    }
-
-    /**
-     * Um Filter que e bean do Spring e registrado DUAS vezes: na cadeia do
-     * Spring Security e, pelo Boot, na cadeia do servlet. A copia do servlet
-     * roda antes da autenticacao — o TenantFilter veria auth nulo e
-     * responderia 404 a toda requisicao com X-Conta-Id.
-     *
-     * Estes dois beans desligam o auto-registro. A unica instancia que roda
-     * e a inserida no filterChain acima, na posicao certa.
-     */
-    @Bean
-    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterNaoAutoRegistra(JwtAuthFilter filtro) {
-        FilterRegistrationBean<JwtAuthFilter> registro = new FilterRegistrationBean<>(filtro);
-        registro.setEnabled(false);
-        return registro;
-    }
-
-    @Bean
-    public FilterRegistrationBean<TenantFilter> tenantFilterNaoAutoRegistra(TenantFilter filtro) {
-        FilterRegistrationBean<TenantFilter> registro = new FilterRegistrationBean<>(filtro);
-        registro.setEnabled(false);
-        return registro;
     }
 
     @Bean
