@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: economiza-db
+    environment:
+      # Dono do schema. Roda a migration, e nao e quem a aplicacao usa.
+      POSTGRES_USER: economiza_owner
+      POSTGRES_PASSWORD: ${FLYWAY_PASSWORD:-troque-me}
+      POSTGRES_DB: economiza
+    ports:
+      - "5432:5432"
+    volumes:
+      - economiza-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U economiza_owner -d economiza"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: economiza-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: economiza
+      # A aplicacao entra como economiza_app: sem BYPASSRLS e sem ser dona
+      # das tabelas. O role e criado pela propria migration (V2).
+      DB_USERNAME: economiza_app
+      DB_PASSWORD: ${DB_PASSWORD:-troque-me}
+      FLYWAY_USERNAME: economiza_owner
+      FLYWAY_PASSWORD: ${FLYWAY_PASSWORD:-troque-me}
+      JWT_SECRET: ${JWT_SECRET:-troque-isto-por-uma-chave-longa-de-no-minimo-32-bytes}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+    ports:
+      - "8080:8080"
+
+volumes:
+  economiza-db:
