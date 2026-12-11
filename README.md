@@ -111,6 +111,12 @@ exige `X-Conta-Id`.
 | `GET /lancamentos?mes=2026-12` ou `?de=&ate=` | |
 | `POST /lancamentos` · `PUT /lancamentos/{id}` | |
 | `DELETE /lancamentos/{id}` | tombstone |
+| `GET /recorrentes` · `POST` · `PUT /{id}` · `DELETE /{id}` | |
+| `POST /recorrentes/gerar?mes=2026-12` | materializa os lançamentos do mês; idempotente |
+| `GET /caixinhas` · `POST` · `PUT /{id}` · `DELETE /{id}` | |
+| `GET /caixinhas/{id}/extrato` | |
+| `POST /caixinhas/{id}/aportar` · `/sacar` | valor sempre positivo; o sinal é do endpoint |
+| `GET /resumo?mes=2026-12` | receitas, gastos, sobra e o rateio sugerido |
 
 Categoria com lançamento é **arquivada**, nunca apagada — senão todo relatório
 antigo perde nome e cor.
@@ -126,10 +132,43 @@ banco em memória não tem policy e passaria em tudo sem provar nada. Sem
 `economiza_app`: como dono do schema, a policy é ignorada e eles passam
 falsamente.
 
+## Recorrentes: a geração é idempotente
+
+`POST /recorrentes/gerar?mes=` pode rodar quantas vezes quiser, por duas
+razões:
+
+**O id da ocorrência é derivado**, não sorteado: `md5(recorrenteId + ":" + mês)`.
+Rodar de novo chega no mesmo id, então não duplica — e, como o app também pode
+gerar offline, os dois lados chegam ao **mesmo** id em vez de criarem dois
+lançamentos para a mesma conta de luz.
+
+**A checagem usa `existsById`**, que vê também os removidos. Se você apagou a
+ocorrência deste mês, gerar de novo não a ressuscita.
+
+Ocorrência marcada como `editado` nunca é tocada — é a regra do calendário:
+mexer na série não desfaz o ajuste de um dia só.
+
+E o dia de vencimento é limitado ao tamanho do mês: dia 31 em fevereiro cai no
+dia 28 (ou 29). Sem isso, todo recorrente com vencimento depois do dia 28
+estouraria em algum mês do ano.
+
+## Caixinhas
+
+Saldo **não é coluna** — é a soma dos movimentos. Coluna de saldo é a primeira
+coisa a dessincronizar. A listagem traz todos os saldos numa consulta agrupada,
+não uma por caixinha.
+
+Aporte e saque são endpoints separados e o valor vai sempre positivo: um único
+endpoint aceitando sinal deixaria o cliente mandar negativo num "aporte" e
+passar por cima da checagem de saldo.
+
+A soma dos `pctRateio` não pode passar de 100% — três caixinhas em 50% cada
+prometeriam 150% da sobra. E o rateio sugerido é limitado ao que **falta** em
+cada caixinha: sugerir R$300 para uma que precisa de R$80 faria você trancar
+dinheiro sem motivo. A diferença aparece em `sobraNaoAlocada`.
+
 ## Falta
 
-- `Recorrente`, `Caixinha` e `MovimentoCaixinha` têm entidade e tabela, mas
-  ainda não têm service nem controller
-- Geração dos lançamentos a partir dos recorrentes (respeitando `editado`)
 - Endpoint de delta para o sync (`?desde=`)
 - Convidar membro para uma conta
+- `Membro.papel` ainda não restringe nada: DONO e MEMBRO podem o mesmo
